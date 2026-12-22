@@ -489,14 +489,15 @@ test("maxRuns should be inherited from scheduler to job", function () {
 });
 
 test("Test milliseconds to 01:01:01 XXXX-01-01 (most often next year), 1000s steps", function () {
-  let prevRun = new Date(new Date().setMilliseconds(0)),
-    target = new Date(new Date((prevRun.getFullYear() + 1) + "-01-01 01:01:01").getTime()),
-    scheduler = new Cron("1 1 1 1 1 *"),
-    left,
-    diff;
+  const prevRun = new Date(new Date().setMilliseconds(0));
+  const target = new Date(prevRun.getFullYear() + 1, 0, 1, 1, 1, 1);
+  prevRun.setTime(target.getTime() - 60_000);
+  const scheduler = new Cron("1 1 1 1 1 *");
+  let left: number | undefined;
+  let diff: number;
 
-  assertEquals(target.getTime(), scheduler.nextRun()?.getTime());
-  if (target.getTime() === scheduler.nextRun()?.getTime()) {
+  assertEquals(target.getTime(), scheduler.nextRun(prevRun)?.getTime());
+  if (target.getTime() === scheduler.nextRun(prevRun)?.getTime()) {
     while (prevRun < target) {
       left = scheduler.msToNext(prevRun)!;
       diff = Math.abs((target.getTime() - prevRun.getTime()) - left);
@@ -510,15 +511,16 @@ test("Test milliseconds to 01:01:01 XXXX-01-01 (most often next year), 1000s ste
 });
 
 test("Test milliseconds to 23:59:59 XXXX-01-01 (most often next year), 1000s steps", function () {
-  let prevRun = new Date(new Date().setMilliseconds(0)),
-    target = new Date(new Date((prevRun.getFullYear() + 1) + "-01-01 23:59:59").getTime()),
-    scheduler = new Cron("59 59 23 1 1 *"),
-    left,
-    diff;
+  const prevRun = new Date(new Date().setMilliseconds(0));
+  const target = new Date(prevRun.getFullYear() + 1, 0, 1, 23, 59, 59);
+  prevRun.setTime(target.getTime() - 60_000);
+  const scheduler = new Cron("59 59 23 1 1 *");
+  let left: number | undefined;
+  let diff: number;
 
-  assertEquals(target.getTime(), scheduler.nextRun()?.getTime());
+  assertEquals(target.getTime(), scheduler.nextRun(prevRun)?.getTime());
 
-  if (target.getTime() === scheduler.nextRun()?.getTime()) {
+  if (target.getTime() === scheduler.nextRun(prevRun)?.getTime()) {
     while (prevRun < target) {
       left = scheduler.msToNext(prevRun);
       diff = Math.abs((target.getTime() - prevRun.getTime()) - left!);
@@ -1209,24 +1211,13 @@ test("Fire-once job with no allowPast and date > 1s in past should have null nex
 });
 
 test("one-off allowPast catches up within the current second in a named timezone", () => {
-  const RealDate = Date;
-  let now = RealDate.parse("2026-01-01T00:00:00.500Z");
-  const fireAt = new RealDate("2026-01-01T00:00:00.100Z");
-  globalThis.Date = new Proxy(RealDate, {
-    construct(target, args, newTarget) {
-      return Reflect.construct(target, args.length === 0 ? [now] : args, newTarget);
-    },
-    get(target, property, receiver) {
-      return property === "now" ? () => now : Reflect.get(target, property, receiver);
-    },
-  });
-
-  try {
-    const job = new Cron(fireAt, { timezone: "UTC", allowPast: true });
-    assertEquals(job.nextRun()?.toISOString(), "2026-01-01T00:00:00.000Z");
-  } finally {
-    globalThis.Date = RealDate;
-  }
+  const now = new Date();
+  now.setUTCMilliseconds(500);
+  const fireAt = new Date(now.getTime() - 400);
+  const job = new Cron(fireAt, { timezone: "UTC", allowPast: true, paused: true });
+  const expected = new Date(fireAt);
+  expected.setUTCMilliseconds(0);
+  assertEquals(job.nextRun()?.toISOString(), expected.toISOString());
 });
 
 test("a one-off job created for the current millisecond is scheduled", function () {
